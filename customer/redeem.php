@@ -1,0 +1,8 @@
+<?php
+require dirname(__DIR__).'/config.php';require_customer();if($_SERVER['REQUEST_METHOD']!=='POST')redirect('../rewards.php');verify_csrf();$rid=(int)($_POST['reward_id']??0);$cid=(int)$_SESSION['customer_id'];
+try{$pdo->beginTransaction();$s=$pdo->prepare('SELECT points_balance FROM customers WHERE id=? FOR UPDATE');$s->execute([$cid]);$c=$s->fetch();$s=$pdo->prepare('SELECT * FROM rewards WHERE id=? AND active=1 FOR UPDATE');$s->execute([$rid]);$reward=$s->fetch();
+if(!$c||!$reward||(int)$reward['stock']<1)throw new RuntimeException('This reward is no longer available.');
+$cost=(int)$reward['points_cost'];if((int)$c['points_balance']<$cost)throw new RuntimeException('You do not have enough points for this reward.');
+$pdo->prepare('UPDATE customers SET points_balance=points_balance-? WHERE id=?')->execute([$cost,$cid]);$pdo->prepare('UPDATE rewards SET stock=stock-1 WHERE id=? AND stock>0')->execute([$rid]);$pdo->prepare("INSERT INTO redemptions(customer_id,reward_id,points_spent,status) VALUES(?,?,?,'requested')")->execute([$cid,$rid,$cost]);$redId=(int)$pdo->lastInsertId();$pdo->prepare("INSERT INTO points_ledger(customer_id,points_change,reason,reference_type,reference_id) VALUES(?,? ,?,'redemption',?)")->execute([$cid,-$cost,'Redeemed: '.$reward['name'],$redId]);$pdo->commit();flash('success','Reward requested successfully. The factory team will contact you.');}
+catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();flash('error',$e instanceof RuntimeException?$e->getMessage():'Could not process reward. Try again.');}
+redirect('dashboard.php');
